@@ -1,0 +1,16 @@
+{
+  "name": "todo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A task manager for the browser and desktop with optional Supabase sync",
+  "scripts": {
+    "check": "node --check data.js && node --check app.js && node --check appearance.js && node --check roadmap.js && node --check sync.js",
+    "test": "node --test",
+    "desktop:prepare": "node scripts/prepare-desktop.mjs",
+    "desktop:dev": "tauri dev",
+    "desktop:build": "tauri build"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.4"
+  }
+}

@@ -4,5 +4,9 @@ Thumbs.db
 node_modules/
 dist/
 build/
+desktop-dist/
+src-tauri/target/
 .env
 .env.*
+output/
+tmp/
