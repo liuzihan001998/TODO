@@ -4054,6 +4054,122 @@ function render() {
   const visible = searchQuery
     ? todos.filter(t => t.text.toLowerCase().includes(searchQuery))
     : todos;
+  const canReorder = !searchQuery && !isSmartList(activeListId) && todos.length > 1;
+  const sortableTasks = new Map();
+  const scroller = list.closest('.main');
+
+  function moveTask(task, targetIndex) {
+    const fromIndex = todos.indexOf(task);
+    if (fromIndex < 0 || targetIndex === fromIndex || targetIndex < 0 || targetIndex >= todos.length) return false;
+    todos.splice(fromIndex, 1);
+    todos.splice(targetIndex, 0, task);
+    saveAndRender();
+    return true;
+  }
+
+  function addTaskDragHandle(row, task) {
+    const handle = document.createElement('button');
+    let drag = null;
+    let dropRow = null;
+    let dropAfter = false;
+    let scrollFrame = 0;
+
+    handle.type = 'button';
+    handle.className = 'task-drag-handle';
+    handle.textContent = '⠿';
+    handle.title = '拖动排序，或用 ↑ / ↓ 移动';
+    handle.setAttribute('aria-label', `调整任务顺序：${task.text}`);
+    handle.setAttribute('aria-keyshortcuts', 'ArrowUp ArrowDown');
+    sortableTasks.set(row, task);
+    row.appendChild(handle);
+
+    function clearDropMarker() {
+      dropRow?.classList.remove('task-drop-before', 'task-drop-after');
+      dropRow = null;
+    }
+
+    function updateDropMarker(x, y) {
+      const target = document.elementFromPoint(x, y)?.closest('#list > li');
+      if (target !== dropRow) clearDropMarker();
+      if (target === row || !sortableTasks.has(target)) return;
+      dropRow = target;
+      const rect = target.getBoundingClientRect();
+      dropAfter = y >= rect.top + rect.height / 2;
+      target.classList.toggle('task-drop-before', !dropAfter);
+      target.classList.toggle('task-drop-after', dropAfter);
+    }
+
+    function scrollWhileDragging() {
+      if (!drag || !row.isConnected) return;
+      const { left, right } = list.getBoundingClientRect();
+      const { top, bottom } = scroller.getBoundingClientRect();
+      if (drag.x >= left && drag.x <= right && drag.y >= top && drag.y <= bottom) {
+        const step = Math.max(0, drag.y - bottom + 48) - Math.max(0, top + 48 - drag.y);
+        if (step) {
+          const previousTop = scroller.scrollTop;
+          scroller.scrollTop += step / 3;
+          if (scroller.scrollTop !== previousTop) updateDropMarker(drag.x, drag.y);
+        }
+      }
+      scrollFrame = requestAnimationFrame(scrollWhileDragging);
+    }
+
+    function cancelDrag() {
+      if (!drag) return;
+      const { pointerId } = drag;
+      drag = null;
+      cancelAnimationFrame(scrollFrame);
+      row.classList.remove('task-dragging');
+      clearDropMarker();
+      if (handle.hasPointerCapture(pointerId)) handle.releasePointerCapture(pointerId);
+    }
+
+    handle.addEventListener('pointerdown', event => {
+      if (drag || event.button !== 0 || !event.isPrimary) return;
+      drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, started: false };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener('pointermove', event => {
+      if (drag?.pointerId !== event.pointerId) return;
+      if (!drag.started) {
+        if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 5) return;
+        drag.started = true;
+        row.classList.add('task-dragging');
+        scrollFrame = requestAnimationFrame(scrollWhileDragging);
+      }
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      updateDropMarker(drag.x, drag.y);
+    });
+    handle.addEventListener('pointerup', event => {
+      if (drag?.pointerId !== event.pointerId) return;
+      if (drag.started) updateDropMarker(event.clientX, event.clientY);
+      const target = sortableTasks.get(dropRow);
+      cancelDrag();
+      if (!target) return;
+      const insertAt = todos.indexOf(target) + (dropAfter ? 1 : 0);
+      moveTask(task, insertAt - (todos.indexOf(task) < insertAt ? 1 : 0));
+    });
+    handle.addEventListener('lostpointercapture', cancelDrag);
+    handle.addEventListener('pointercancel', cancelDrag);
+    handle.addEventListener('contextmenu', event => {
+      if (drag) event.preventDefault();
+    });
+    handle.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && drag) {
+        event.preventDefault();
+        cancelDrag();
+        return;
+      }
+      if (drag) return;
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+      event.preventDefault();
+      const targetIndex = todos.indexOf(task) + (event.key === 'ArrowUp' ? -1 : 1);
+      if (moveTask(task, targetIndex)) {
+        list.querySelectorAll('.task-drag-handle')[targetIndex]?.focus();
+      }
+    });
+  }
 
   // ── My Day suggestions ──
   if (activeListId === 'myday' && !searchQuery) {
@@ -4238,6 +4354,7 @@ function render() {
   function buildTaskItem(t) {
     const li = document.createElement('li');
     if (t.done) li.classList.add('done');
+    if (canReorder) addTaskDragHandle(li, t);
 
     const check = document.createElement('span');
     check.className = 'check';
